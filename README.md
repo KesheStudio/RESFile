@@ -49,7 +49,7 @@ Manifest 每行格式：
 | `--fast` | Zstd Level 3 |
 | `--best` | Zstd Level 12 |
 | `--password <pass>` | 启用 AES-256-GCM 逐帧加密，默认 Argon2id |
-| `--kdf <argon2id|pbkdf2>` | 指定 KDF；PBKDF2-SHA256 使用 600,000 次迭代 |
+| `--kdf <argon2id\|pbkdf2>` | 指定 KDF；PBKDF2-SHA256 使用 600,000 次迭代 |
 | `--copyright <text>` | UTF-8 版权信息 |
 | `--frame-size <bytes>` | 帧大小，必须为 64 KiB 至 64 MiB 之间的 2 次幂，默认 4 MiB |
 | `--jobs <N>` | 最大并行压缩任务数，默认使用硬件并发数 |
