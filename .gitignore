@@ -1,6 +1,8 @@
 /res
 /res.exe
-/res-*
+*.tmp
 *.res
 *.res.[0-9][0-9][0-9]
-prebuilt/*
+!/tests/fixtures/*.res
+CHANGELOG.md
+FORMAT-V3.md

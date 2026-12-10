@@ -4,7 +4,7 @@ CPPFLAGS += -D_FILE_OFFSET_BITS=64
 LDLIBS += -lzstd -lcrypto -pthread
 
 ifeq ($(OS),Windows_NT)
-  LDLIBS += -largon2 -lpdh
+  LDLIBS += -lpdh
 else
   LDLIBS += -ldl
 endif
@@ -18,3 +18,7 @@ $(TARGET): $(SRC)
 clean:
 	rm -f $(TARGET) $(TARGET).exe
 .PHONY: all clean
+
+test: $(TARGET)
+	./tests/smoke.sh ./$(TARGET)
+.PHONY: test

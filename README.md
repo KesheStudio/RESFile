@@ -1,10 +1,12 @@
-# RES v2 打包器
+# RES — 通用压缩归档格式
 
-独立 C++17 命令行工具，按照随附的 RES v2 规格实现打包、列表、单文件提取、完整解包、分卷和逐帧加密。
+RES 是一个独立的 C++17 命令行归档格式和工具。它是一个通用压缩归档格式；不绑定于游戏、引擎、运行时资源加载或任何特定应用。
 
-## 1. 构建环境
+本项目**仅实现 RES v3**。它拒绝 RES v2 及所有未知格式版本；没有旧版解析器或兼容模式。
 
-目标环境：Windows 11 + MSYS2 UCRT64 + GCC + Make。
+## 构建
+
+### Windows 11 / MSYS2 UCRT64
 
 ```bash
 pacman -S mingw-w64-ucrt-x86_64-gcc \
@@ -15,76 +17,114 @@ pacman -S mingw-w64-ucrt-x86_64-gcc \
 make
 ```
 
-Linux 开发/测试环境：
+### Linux
 
 ```bash
 sudo apt install g++ make libzstd-dev libssl-dev libargon2-1
 make
 ```
 
-编译参数启用了 `-std=c++17 -O2 -Wall -Wextra -Wpedantic -D_FILE_OFFSET_BITS=64`。本次已在 Linux x86-64 GCC 环境编译并执行测试；当前环境没有 MinGW 交叉编译器，因此 Windows UCRT64 的最终编译仍需在目标环境执行 `make` 验证。
-
-## 2. 命令
-
-```text
-res pack <目录|manifest.txt> [输出路径] [选项]
-res list <包文件.res|分卷入口.res.001>
-res extract <包文件.res|分卷入口.res.001> <包内路径> <输出文件> [--password 密码]
-res unpack <包文件.res|分卷入口.res.001> <输出目录> [--password 密码] [--jobs N]
-```
-
-Manifest 每行格式：
-
-```text
-源文件路径|/包内路径
-```
-
-空行和以 `#` 开头的行会被忽略。包内路径必须以 `/` 开头。
-
-## 3. 打包选项
-
-| 选项 | 说明 |
-|---|---|
-| `--volume-size <bytes>` | 分卷大小，默认 2 GiB；`0` 表示不分卷 |
-| `--fast` | Zstd Level 3 |
-| `--best` | Zstd Level 12 |
-| `--password <pass>` | 启用 AES-256-GCM 逐帧加密，默认 Argon2id |
-| `--kdf <argon2id\|pbkdf2>` | 指定 KDF；PBKDF2-SHA256 使用 600,000 次迭代 |
-| `--copyright <text>` | UTF-8 版权信息 |
-| `--frame-size <bytes>` | 帧大小，必须为 64 KiB 至 64 MiB 之间的 2 次幂，默认 4 MiB |
-| `--jobs <N>` | 最大并行压缩任务数，默认使用硬件并发数 |
-
-## 4. 实现情况与限制
-
-- 目录和 Manifest 打包；文件路径 UTF-8 校验及规范要求的路径穿越防护。
-- 每帧独立 Zstd 压缩；压缩任务并行，使用有界队列控制在途帧内存。
-- SHA-256 完整性校验；读取兼容 HashAlg=1 的 MD5 包。
-- AES-256-GCM 逐帧加密；支持 Argon2id 和 PBKDF2-SHA256。Argon2id 运行时动态加载，缺少运行库时可选择 PBKDF2。
-- 分卷按 `.res.001`、`.res.002` 命名；`VolumeStream` 提供跨卷逻辑读取。
-- `extract` 只解压覆盖目标文件的帧；`extract` 和 `unpack` 均支持帧并行解压。
-- `unpack` 将解压帧暂存在内存，并在解压前检查总解压大小是否超过可用物理内存的 80%；超限时请使用 `extract` 逐文件提取。
-- 字典训练属于规范允许不实现的可选扩展，当前未实现；因此 `--best` 目前只启用 Level 12。
-- `--no-hash` 不接受：规范没有定义无 Hash 包的标识方式，写出此类包会令读取端无法可靠判断是否应跳过完整性校验。
-
-## 5. 规格偏移说明
-
-原规范示意图写有 `Header (12B)`，但明确字段偏移规定 Magic 位于 0、MetaLen 位于 4、Meta 从 8 开始；Meta 内 Hash 字段位于偏移 4，因此 Hash 的绝对偏移为 12。实现遵循明确的字段偏移：Header 实际为 8 字节，Meta 从绝对偏移 8 开始，Hash 校验范围为 `[12, EOF)`，并在计算前将绝对偏移 `[12, 44)` 的 Hash 字段置零。
-
-## 6. 测试
+Argon2id 实现在运行时动态加载（Windows 上为 `argon2.dll` 或 `libargon2-1.dll`，Linux 上为 `libargon2.so.1`/`libargon2.so`）。如果不可用，则无法打开加密归档；请安装 Argon2 运行时。RES v3 仅使用 Argon2id。
 
 ```bash
-make
-./tests/smoke.sh ./res
+make test
 ```
 
-Smoke tests 覆盖基础打包/解包、单文件提取、SHA-256 篡改检测、非法路径拒绝、加密/错误密码拒绝、多帧压缩和分卷读取。
+项目使用 C++17、`-Wall -Wextra -Wpedantic` 和 64 位文件偏移编译。当前开发/测试环境为 Linux x86-64。Windows UCRT64 仍需在目标环境中构建和测试；此处不声称已完成 Windows 运行时测试。
 
-## Compression progress
+## 命令
 
-`res pack` displays a live progress bar on standard error during the frame-compression stage. It reports the completed frame count, logical input bytes processed, percentage, elapsed-rate-based ETA, and finishes with a newline. The bar updates as compressed frames are committed in their required frame-index order; parallel workers do not write to the terminal directly.
+```text
+res pack <input-dir|manifest.txt> [output.res] [options]
+res list <archive.res|archive.res.001> [options]
+res extract <archive> <pack-path> <output-file> [options]
+res unpack <archive> <output-dir> [options]
+res keygen <private.pem> <public.pem> [--passphrase-env VAR]
+res verify <archive> --public-key <trusted-public.pem>
+```
 
-## 自适应磁盘 I/O 占用控制
+清单格式（每行一个文件）：
 
-`res pack` 默认使用 `--disk-usage 90`，将系统磁盘活动时间作为目标上限：采样到磁盘活动时间达到或超过 90% 时，打包线程会短暂等待，低于阈值后继续 I/O。它限制的是磁盘繁忙程度，不是磁盘容量，也不是固定 MB/s 速率；实际吞吐量由磁盘、文件系统、其他进程和压缩速度共同决定。
+```text
+source-file-path|/path/inside/archive
+```
 
-可通过 `--disk-usage 80` 调低目标，或使用 `--disk-usage 0` 关闭限制。Windows 使用 PDH 的 `PhysicalDisk(_Total)\% Disk Time` 计数器；Linux 使用 `/proc/diskstats` 的设备 I/O busy time 采样。该控制为尽力而为的系统级反馈调节，不保证所有存储驱动/虚拟磁盘上都能精确维持指定百分比。
+空行和以 `#` 开头的行会被忽略。归档路径为 UTF-8，使用 `/`，以 `/` 开头，并拒绝路径穿越片段。
+
+### 典型的签名 + 加密工作流
+
+```bash
+# 生成签名身份（私钥使用环境变量中的口令加密）
+export RES_SIGN_PASSPHRASE='a separate private-key passphrase'
+res keygen signing-private.pem signing-public.pem --passphrase-env RES_SIGN_PASSPHRASE
+
+# 创建受密码保护的归档并签名
+export RES_ARCHIVE_PASSWORD='a long random archive password'
+res pack ./documents documents.res \
+  --password-env RES_ARCHIVE_PASSWORD \
+  --sign-key signing-private.pem \
+  --sign-key-passphrase-env RES_SIGN_PASSPHRASE
+
+# 解包前验证来源/完整性，然后要求可信签名
+res verify documents.res --public-key signing-public.pem
+res unpack documents.res ./restored \
+  --password-env RES_ARCHIVE_PASSWORD \
+  --public-key signing-public.pem \
+  --require-signature
+```
+
+归档密码和私钥口令用途不同。公钥应通过独立于归档的可信渠道分发。
+
+### `pack` 选项
+
+| 选项 | 含义 |
+|---|---|
+| `--password <pass>` | 加密帧和 MappingTable；默认使用 Argon2id |
+| `--password-env <VAR>` | 从环境变量读取归档密码，避免命令行暴露 |
+| `--argon2-memory <KiB>` | Argon2id 内存成本；默认 65536，允许 8192–262144 KiB |
+| `--argon2-time <N>` | Argon2id 时间成本；默认 3，允许 1–20 |
+| `--argon2-parallelism <N>` | Argon2id 并行度；默认 1，允许 1–64 |
+| `--sign-key <private.pem>` | 使用 Ed25519 签名归档 |
+| `--sign-key-passphrase-env <VAR>` | 加密的 Ed25519 私钥 PEM 的口令 |
+| `--volume-size <bytes>` | 物理卷大小；默认 2 GiB，`0` 禁用分卷 |
+| `--frame-size <bytes>` | 逻辑帧大小；2 的幂，从 64 KiB 到 64 MiB，默认 4 MiB |
+| `--fast` | Zstandard 级别 3 |
+| `--best` | Zstandard 级别 12 |
+| `--jobs <N>` | 并行帧压缩工作线程数 |
+| `--disk-usage <0..100>` | 自适应系统磁盘活动时间目标；默认 90，`0` 禁用 |
+| `--copyright <text>` | UTF-8 归档版权元数据 |
+
+使用 `--password` 时，v3 MappingTable 会自动加密。这会隐藏内部文件路径和每文件大小。帧表、帧数、总未压缩大小、归档时间戳和版权字段仍然可见；v3 不声称隐藏所有流量/大小元数据。
+
+### `list`、`extract` 和 `unpack` 选项
+
+- `--password <pass>` 或 `--password-env <VAR>`：读取加密的 MappingTable 和文件内容所必需。
+- `--public-key <trusted-public.pem>`：使用此外部可信密钥验证签名。
+- `--require-signature`：拒绝未签名归档。需要 `--public-key` 进行签名者身份验证。
+- `extract` 和 `unpack` 还接受 `--jobs <N>`（1–64）。
+
+不带密码的 `list` 仍可显示公开归档元数据，但会报告文件列表已加密。`res verify` 检查归档 SHA-256，并需要可信公钥来验证 Ed25519 签名。
+
+## v3 安全设计
+
+- **密码 KDF：** Argon2id 是唯一支持的密码 KDF。默认值为 `t=3`、`m=65536 KiB`、`p=1`。读取端硬限制将内存上限设为 256 MiB，并在 KDF 执行前验证所有参数。
+- **密钥分离：** Argon2id 生成主密钥；HKDF-SHA256 使用不同的上下文标签派生独立的帧密钥和 MappingTable 密钥。
+- **帧加密：** AES-256-GCM，每次 AEAD 操作对应一个独立的压缩帧。96 位 nonce 由随机 32 位归档前缀后跟 64 位小端帧索引组成。帧索引在各卷之间全局唯一，绝不因卷边界而重置。AAD 绑定格式、帧索引、解压偏移、帧大小、总逻辑大小和帧数。
+- **元数据加密：** MappingTable 使用 AES-256-GCM，拥有独立派生密钥、独立随机 nonce，AAD 绑定总明文大小、映射明文大小、帧数、帧表偏移、映射偏移和存储的映射大小。
+- **SaltVault：** 16 字节随机 KDF 盐被拆分为四个片段，分散在 256 字节随机区域中。公开的随机布局种子决定片段位置。这仅是布局混淆；盐和种子是公开的，分散不会增加密码学熵，也不会实质性增加暴力破解成本。
+- **完整性：** SHA-256 检测损坏。仅靠未签名的 SHA-256 无法阻止恶意方重写归档并重新计算摘要。
+- **数字签名：** Ed25519 对包含归档前缀 SHA-256 摘要的域分离消息进行签名。签名块存储公钥指纹和签名，而非信任锚。验证必须使用通过可信外部渠道提供的公钥。`--require-signature` 强制执行此策略。
+- **私钥处理：** 将私钥排除在归档和源代码管理之外。`res keygen` 可以使用 `--passphrase-env` 创建口令加密的 PEM；在 POSIX 上，私钥文件限制为所有者读写。请安全备份密钥。丢失私钥不会阻止读取现有归档，但会阻止以该身份签署新归档。
+- **密码处理：** 优先使用 `--password-env`，避免在 shell 历史和进程参数列表中暴露密码。使用高熵密码；没有 KDF 能使弱密码安全。
+
+二进制布局和密码学覆盖规则见 [`FORMAT-V3.md`](FORMAT-V3.md)。
+
+## 实现说明
+
+- 读取器仅接受 RES v3。RES v2 和未知版本会被拒绝。
+- Zstandard 字典训练尚未实现。`--best` 仅改变压缩级别。
+- `unpack` 当前将完整的解压逻辑流保存在内存中，并拒绝超过可用物理内存 80% 的归档。对于大型归档中的单个文件，请使用 `extract`。
+- `extract` 仅解码与请求文件范围相交的帧，使用有界有序流水线，而非缓冲整个目标文件。
+- 卷是名为 `.res.001`、`.res.002` 等的逻辑字节流切片；密码学帧索引与卷边界无关。
+- 读取器安全限制将 MappingTable 大小上限设为 512 MiB，帧数上限设为 10,000,000。
+- 数字签名在打包时是可选的。处理不可信归档的消费者应传递 `--public-key` 和 `--require-signature`。
